@@ -12,7 +12,7 @@ bool imuReady = false;
 
 void IMUBegin()
 {
-    WimuReady = false;
+    imuReady = false;
 
     Wire.begin(I2C_SDA, I2C_SCL);
     Wire.setClock(100000);
