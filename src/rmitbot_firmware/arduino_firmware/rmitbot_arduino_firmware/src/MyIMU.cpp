@@ -8,39 +8,103 @@ extern double gyr_calib[3];
 extern double acc_calib[3];
 
 ICM_20948_I2C myICM;
+bool imuReady = false;
 
 void IMUBegin()
 {
+    WimuReady = false;
+
     Wire.begin(I2C_SDA, I2C_SCL);
     Wire.setClock(100000);
-    Wire.setTimeOut(2000);
+    Wire.setTimeOut(10);
+
     bool initialized = false;
-    while (!initialized)
+
+    // Maximum number of detection attempts
+    const int MAX_ATTEMPTS = 3;
+
+    // Try both possible I2C addresses
+    for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++)
     {
+        // AD0 = 0, address 0x68
         myICM.begin(Wire, 0);
-        if (myICM.status != ICM_20948_Stat_Ok)
-        {
-            initialized = false;
-        }
-        else
+
+        if (myICM.status == ICM_20948_Stat_Ok)
         {
             initialized = true;
+            Serial.println("IMU detected at 0x68");
+            break;
         }
+
+        // AD0 = 1, address 0x69
+        myICM.begin(Wire, 1);
+
+        if (myICM.status == ICM_20948_Stat_Ok)
+        {
+            initialized = true;
+            Serial.println("IMU detected at 0x69");
+            break;
+        }
+
+        Serial.printf("IMU detection attempt %d failed\n",
+                      attempt + 1);
+
+        delay(100);
     }
+
+    // Stop initialization if IMU cannot be detected
+    if (!initialized)
+    {
+        Serial.println("IMU not detected. Continuing without IMU.");
+        return;
+    }
+
+    // Initialize DMP
     bool success = true;
-    success &= (myICM.initializeDMP() == ICM_20948_Stat_Ok);
-    success &= (myICM.enableDMPSensor(INV_ICM20948_SENSOR_GAME_ROTATION_VECTOR) == ICM_20948_Stat_Ok);
-    success &= (myICM.enableDMPSensor(INV_ICM20948_SENSOR_RAW_GYROSCOPE) == ICM_20948_Stat_Ok);
-    success &= (myICM.enableDMPSensor(INV_ICM20948_SENSOR_RAW_ACCELEROMETER) == ICM_20948_Stat_Ok);
-    success &= (myICM.setDMPODRrate(DMP_ODR_Reg_Quat6, 0) == ICM_20948_Stat_Ok); // Set to the maximum
-    success &= (myICM.setDMPODRrate(DMP_ODR_Reg_Accel, 0) == ICM_20948_Stat_Ok); // Set to the maximum
-    success &= (myICM.setDMPODRrate(DMP_ODR_Reg_Gyro, 0) == ICM_20948_Stat_Ok);  // Set to the maximum
-    success &= (myICM.enableFIFO() == ICM_20948_Stat_Ok);
-    success &= (myICM.enableDMP() == ICM_20948_Stat_Ok);
-    success &= (myICM.resetDMP() == ICM_20948_Stat_Ok);
-    success &= (myICM.resetFIFO() == ICM_20948_Stat_Ok);
+
+    success = success && (myICM.initializeDMP() == ICM_20948_Stat_Ok);
+
+    success = success && (myICM.enableDMPSensor(
+        INV_ICM20948_SENSOR_GAME_ROTATION_VECTOR) == ICM_20948_Stat_Ok);
+
+    success = success && (myICM.enableDMPSensor(
+        INV_ICM20948_SENSOR_RAW_GYROSCOPE) == ICM_20948_Stat_Ok);
+
+    success = success && (myICM.enableDMPSensor(
+        INV_ICM20948_SENSOR_RAW_ACCELEROMETER) == ICM_20948_Stat_Ok);
+
+    success = success && (myICM.setDMPODRrate(
+        DMP_ODR_Reg_Quat6, 0) == ICM_20948_Stat_Ok);
+
+    success = success && (myICM.setDMPODRrate(
+        DMP_ODR_Reg_Accel, 0) == ICM_20948_Stat_Ok);
+
+    success = success && (myICM.setDMPODRrate(
+        DMP_ODR_Reg_Gyro, 0) == ICM_20948_Stat_Ok);
+
+    success = success && (myICM.enableFIFO() == ICM_20948_Stat_Ok);
+    success = success && (myICM.enableDMP() == ICM_20948_Stat_Ok);
+    success = success && (myICM.resetDMP() == ICM_20948_Stat_Ok);
+    success = success && (myICM.resetFIFO() == ICM_20948_Stat_Ok);
+
+    // Check whether DMP configuration was successful
+    if (!success)
+    {
+        Serial.println("DMP initialization failed.");
+        Serial.println("Continuing without IMU.");
+        return;
+    }
+
+    Serial.println("DMP initialized successfully.");
+
+    // Allow the DMP to start producing data
+    delay(500);
 
     IMUCalibrate();
+
+    imuReady = true;
+
+    Serial.println("IMU initialization complete.");
 }
 
 void IMUCalibrate()
@@ -149,6 +213,11 @@ void IMUGetData_Uncalibrated()
 
 void IMUGetData()
 {
+    if (!imuReady)
+    {
+        return;
+    }
+
     icm_20948_DMP_data_t data;
     myICM.readDMPdataFromFIFO(&data);
     if ((myICM.status == ICM_20948_Stat_Ok) || (myICM.status == ICM_20948_Stat_FIFOMoreDataAvail)) // Was valid data available?

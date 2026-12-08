@@ -12,11 +12,19 @@ void Controller::begin()
 {
     _PID.SetMode(AUTOMATIC);         // Set the PID controller to automatic mode
     // _PID.SetOutputLimits(-255, 255); // Set the output limits for the PID controller
-    _PID.SetOutputLimits(-4096, 4096); // Set the output limits for the PID controller
+    _PID.SetOutputLimits(-4095, 4095); // Set the output limits for the PID controller
     _PID.SetSampleTime(10);          // Set the sample time for the PID controller
 }
 void Controller::compute()
 {
-    _PID.SetTunings(_kp, _ki, _kd); // Set the PID tuning parameters
-    _PID.Compute();                 // Compute the PID control output
+    if (*_ref == 0.0)
+    {
+        _PID.SetMode(MANUAL);
+        *_output = 0.0;
+        return;
+    }
+
+    _PID.SetTunings(_kp, _ki, _kd);
+    _PID.SetMode(AUTOMATIC);
+    _PID.Compute();                // Compute the PID control output
 }

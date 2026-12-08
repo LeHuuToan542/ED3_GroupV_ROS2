@@ -1,5 +1,6 @@
 #include "MySerial.h"
 
+extern unsigned long lastCommandTime;
 extern double w1, w1_ref, MOT1_cmd; // Reference and command for the motor 1 - defined in MySetup.h
 extern double w2, w2_ref, MOT2_cmd; // Reference and command for the motor 2 - defined in MySetup.h
 extern double w3, w3_ref, MOT3_cmd; // Reference and command for the motor 1 - defined in MySetup.h
@@ -92,6 +93,8 @@ void parseCommand(const String &msg)
     w2_ref = s2.toFloat();
     w3_ref = s3.toFloat();
     w4_ref = s4.toFloat();
+
+    lastCommandTime = millis();
   }
   else
   {

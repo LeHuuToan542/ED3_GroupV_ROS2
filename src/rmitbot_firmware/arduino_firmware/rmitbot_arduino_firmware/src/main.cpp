@@ -25,6 +25,9 @@ Controller controller4(&w4, &MOT4_cmd, &w4_ref); // Create an instance of the Co
 //==============================================
 void setup()
 {
+  pinMode(MOTOR_EN, OUTPUT);
+  digitalWrite(MOTOR_EN, HIGH); // Enable the motor driver
+  ESP32Encoder::useInternalWeakPullResistors = puType::none;
   SerialBegin();
   encoder1.begin();    // Initialize the encoder
   encoder2.begin();    // Initialize the encoder
@@ -43,6 +46,7 @@ void setup()
 
 void loop()
 {
+ 
   w1 = encoder1.getVelocity(); // Get the velocity from the encoder
   w2 = encoder2.getVelocity(); // Get the velocity from the encoder
   w3 = encoder3.getVelocity(); // Get the velocity from the encoder

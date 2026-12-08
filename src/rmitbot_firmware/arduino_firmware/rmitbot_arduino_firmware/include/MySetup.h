@@ -1,27 +1,36 @@
 // ==============================================
 // Pin definitions for the encoders
 // ==============================================
-#define ENC1_A 36 // Pin used on ESP32 for the ENC1_A
-#define ENC1_B 39 // Pin used on ESP32 for the ENC1_B
-#define ENC2_A 35 // Pin used on ESP32 for the ENC2_A
-#define ENC2_B 32 // Pin used on ESP32 for the ENC2_B
-#define ENC3_A 14 // Pin used on ESP32 for the ENC3_A
-#define ENC3_B 13 // Pin used on ESP32 for the ENC3_B
-#define ENC4_A 16 // Pin used on ESP32 for the ENC4_A
-#define ENC4_B  4 // Pin used on ESP32 for the ENC4_B
+//Front left motor
+#define ENC1_A 14 // Pin used on ESP32 for the ENC1_A
+#define ENC1_B 4 // Pin used on ESP32 for the ENC1_B
+//Front right motor
+#define ENC2_A 32 // Pin used on ESP32 for the ENC2_A
+#define ENC2_B 33 // Pin used on ESP32 for the ENC2_B
+//Back left motor
+#define ENC3_A 36 // Pin used on ESP32 for the ENC3_A
+#define ENC3_B 39 // Pin used on ESP32 for the ENC3_B
+//Back right motor
+#define ENC4_A 34 // Pin used on ESP32 for the ENC4_A
+#define ENC4_B 35 // Pin used on ESP32 for the ENC4_B
 
 // ==============================================
 // Pin definitions for the motors
 // ==============================================
-#define MOT1_A 25 // Pin used on ESP32 for the MOT1_A
-#define MOT1_B 33 // Pin used on ESP32 for the MOT1_B
-#define MOT2_A 19 // Pin used on ESP32 for the MOT2_A
-#define MOT2_B 21 // Pin used on ESP32 for the MOT2_B
-#define MOT3_A 27 // Pin used on ESP32 for the MOT3_A
-#define MOT3_B 26 // Pin used on ESP32 for the MOT3_B
-#define MOT4_A 18 // Pin used on ESP32 for the MOT4_A
+//Front left motor
+#define MOT1_A 27 // Pin used on ESP32 for the MOT1_A
+#define MOT1_B 23 // Pin used on ESP32 for the MOT1_B
+//Front right motor
+#define MOT2_A 26 // Pin used on ESP32 for the MOT2_A
+#define MOT2_B 25 // Pin used on ESP32 for the MOT2_B
+//Back left motor
+#define MOT3_A 18 // Pin used on ESP32 for the MOT3_A
+#define MOT3_B 19 // Pin used on ESP32 for the MOT3_B
+//Back right motor
+#define MOT4_A 16 // Pin used on ESP32 for the MOT4_A
 #define MOT4_B 17 // Pin used on ESP32 for the MOT4_B
 
+#define MOTOR_EN 13 // Pin used on ESP32 for the MOTOR_EN
 // ==============================================
 // PWM Channel definitions for the motors
 // ==============================================
@@ -58,3 +67,6 @@ double acc[3];  // Store the accel data
 double quat_calib[4]; // Store the quaternion data
 double gyr_calib[3];  // Store the gyro data
 double acc_calib[3];  // Store the accel data
+
+unsigned long lastCommandTime = 0;
+const unsigned long CMD_TIMEOUT_MS = 500;
