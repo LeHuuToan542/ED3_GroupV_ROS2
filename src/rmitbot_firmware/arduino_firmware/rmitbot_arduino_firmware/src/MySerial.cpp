@@ -1,6 +1,6 @@
 #include "MySerial.h"
+#include "MyIMU.h"
 
-extern unsigned long lastCommandTime;
 extern double w1, w1_ref, MOT1_cmd; // Reference and command for the motor 1 - defined in MySetup.h
 extern double w2, w2_ref, MOT2_cmd; // Reference and command for the motor 2 - defined in MySetup.h
 extern double w3, w3_ref, MOT3_cmd; // Reference and command for the motor 1 - defined in MySetup.h
@@ -9,9 +9,6 @@ extern volatile long EncoderTick1;  // Encoder tick count for encoder 1 - define
 extern volatile long EncoderTick2;  // Encoder tick count for encoder 2 - defined in MySetup.h
 extern volatile long EncoderTick3;  // Encoder tick count for encoder 1 - defined in MySetup.h
 extern volatile long EncoderTick4;  // Encoder tick count for encoder 2 - defined in MySetup.h
-extern double quat[4];          // Quaternion data from the IMU - defined in MySetup.h
-extern double gyr[3];           // Gyroscope data from the IMU - defined in MySetup.h
-extern double acc[3];           // Accelerometer data from the IMU - defined in MySetup.h
 extern unsigned long Serial_time;   // Time for serial communication - defined in MySetup.h
 String incomingMessage = "";
 bool receiving = false;
@@ -88,13 +85,20 @@ void parseCommand(const String &msg)
     String s3 = msg.substring(t2+1, t3);
     String s4 = msg.substring(t3+1);
  
-    // convert to floats
-    w1_ref = s1.toFloat();
-    w2_ref = s2.toFloat();
-    w3_ref = s3.toFloat();
-    w4_ref = s4.toFloat();
+    const double targets[] = {s1.toFloat(), s2.toFloat(), s3.toFloat(), s4.toFloat()};
+    for (const double target : targets)
+    {
+      if (!isfinite(target))
+      {
+        Serial.println("parseCommand: motor targets must be finite");
+        return;
+      }
+    }
 
-    lastCommandTime = millis();
+    w1_ref = targets[0];
+    w2_ref = targets[1];
+    w3_ref = targets[2];
+    w4_ref = targets[3];
   }
   else
   {

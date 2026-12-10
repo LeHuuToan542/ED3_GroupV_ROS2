@@ -10,9 +10,7 @@ Controller::Controller(double *input, double *output, double *ref)
 
 void Controller::begin()
 {
-    _PID.SetMode(AUTOMATIC);         // Set the PID controller to automatic mode
-    // _PID.SetOutputLimits(-255, 255); // Set the output limits for the PID controller
-    _PID.SetOutputLimits(-4095, 4095); // Set the output limits for the PID controller
+    _PID.SetOutputLimits(-4095, 4095); // Signed 12-bit PWM duty range
     _PID.SetSampleTime(10);          // Set the sample time for the PID controller
 }
 void Controller::compute()
@@ -24,7 +22,7 @@ void Controller::compute()
         return;
     }
 
-    _PID.SetTunings(_kp, _ki, _kd);
+    _PID.SetTunings(_kp, _ki, _kd); // Set the PID tuning parameters
     _PID.SetMode(AUTOMATIC);
-    _PID.Compute();                // Compute the PID control output
+    _PID.Compute();
 }

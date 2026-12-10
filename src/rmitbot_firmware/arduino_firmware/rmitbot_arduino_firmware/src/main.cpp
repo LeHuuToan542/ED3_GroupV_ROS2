@@ -19,6 +19,7 @@ Controller controller1(&w1, &MOT1_cmd, &w1_ref); // Create an instance of the Co
 Controller controller2(&w2, &MOT2_cmd, &w2_ref); // Create an instance of the Controller class
 Controller controller3(&w3, &MOT3_cmd, &w3_ref); // Create an instance of the Controller class
 Controller controller4(&w4, &MOT4_cmd, &w4_ref); // Create an instance of the Controller class
+static bool motorsReady = false;
 
 //==============================================
 // Arduino Setup
@@ -26,41 +27,53 @@ Controller controller4(&w4, &MOT4_cmd, &w4_ref); // Create an instance of the Co
 void setup()
 {
   pinMode(MOTOR_EN, OUTPUT);
-  digitalWrite(MOTOR_EN, HIGH); // Enable the motor driver
-  ESP32Encoder::useInternalWeakPullResistors = puType::none;
+  digitalWrite(MOTOR_EN, LOW);
   SerialBegin();
+  // The reference board provides pull-downs for the input-only rear encoder pins.
+  ESP32Encoder::useInternalWeakPullResistors = puType::none;
   encoder1.begin();    // Initialize the encoder
   encoder2.begin();    // Initialize the encoder
   encoder3.begin();    // Initialize the encoder
   encoder4.begin();    // Initialize the encoder
-  motor1.begin();      // Initialize the motor
-  motor2.begin();      // Initialize the motor
-  motor3.begin();      // Initialize the motor
-  motor4.begin();      // Initialize the motor
+  const bool motor1Ready = motor1.begin();
+  const bool motor2Ready = motor2.begin();
+  const bool motor3Ready = motor3.begin();
+  const bool motor4Ready = motor4.begin();
+  motorsReady = motor1Ready && motor2Ready && motor3Ready && motor4Ready;
+  if (!motorsReady)
+    Serial.println("Motor PWM setup failed. Drivers disabled.");
   controller1.begin(); // Initialize the controller
   controller2.begin(); // Initialize the controller
   controller3.begin(); // Initialize the controller
   controller4.begin(); // Initialize the controller
-  IMUBegin();          // Initialize the IMU
+  IMUBegin(IMU_SDA, IMU_SCL);
 }
 
 void loop()
 {
- 
+  SerialDataRead();
   w1 = encoder1.getVelocity(); // Get the velocity from the encoder
   w2 = encoder2.getVelocity(); // Get the velocity from the encoder
   w3 = encoder3.getVelocity(); // Get the velocity from the encoder
   w4 = encoder4.getVelocity(); // Get the velocity from the encoder
-  controller1.compute();       // Compute the PID control output
-  controller2.compute();       // Compute the PID control output
-  controller3.compute();       // Compute the PID control output
-  controller4.compute();       // Compute the PID control output
-  motor1.send_pwm(MOT1_cmd);   // Send the PWM command to the motor
-  motor2.send_pwm(MOT2_cmd);   // Send the PWM command to the motor
-  motor3.send_pwm(MOT3_cmd);   // Send the PWM command to the motor
-  motor4.send_pwm(MOT4_cmd);   // Send the PWM command to the motor
+  if (motorsReady)
+  {
+    const bool driveRequested = w1_ref != 0.0 || w2_ref != 0.0 || w3_ref != 0.0 || w4_ref != 0.0;
+    if (!driveRequested)
+      digitalWrite(MOTOR_EN, LOW);
+
+    controller1.compute();
+    controller2.compute();
+    controller3.compute();
+    controller4.compute();
+    motor1.send_pwm(MOT1_cmd);
+    motor2.send_pwm(MOT2_cmd);
+    motor3.send_pwm(MOT3_cmd);
+    motor4.send_pwm(MOT4_cmd);
+
+    if (driveRequested)
+      digitalWrite(MOTOR_EN, HIGH);
+  }
   IMUGetData();                // Get the data from the IMU
-  // IMUGetData_Uncalibrated();                // Get the data from the IMU
   SerialDataPrint();           // Print the data to the Serial Monitor
-  SerialDataRead();            // Write the data to the Serial Monitor
 }
