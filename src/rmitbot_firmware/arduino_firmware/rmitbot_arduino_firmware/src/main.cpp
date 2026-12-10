@@ -19,6 +19,9 @@ Controller controller1(&w1, &MOT1_cmd, &w1_ref); // Create an instance of the Co
 Controller controller2(&w2, &MOT2_cmd, &w2_ref); // Create an instance of the Controller class
 Controller controller3(&w3, &MOT3_cmd, &w3_ref); // Create an instance of the Controller class
 Controller controller4(&w4, &MOT4_cmd, &w4_ref); // Create an instance of the Controller class
+// Apply the same polarity to motor output and encoder feedback.
+constexpr int FRONT_LEFT_POLARITY = -1;
+constexpr int BACK_LEFT_POLARITY = -1;
 static bool motorsReady = false;
 
 //==============================================
@@ -52,9 +55,9 @@ void setup()
 void loop()
 {
   SerialDataRead();
-  w1 = encoder1.getVelocity(); // Get the velocity from the encoder
+  w1 = FRONT_LEFT_POLARITY * encoder1.getVelocity();
   w2 = encoder2.getVelocity(); // Get the velocity from the encoder
-  w3 = encoder3.getVelocity(); // Get the velocity from the encoder
+  w3 = BACK_LEFT_POLARITY * encoder3.getVelocity();
   w4 = encoder4.getVelocity(); // Get the velocity from the encoder
   if (motorsReady)
   {
@@ -66,9 +69,9 @@ void loop()
     controller2.compute();
     controller3.compute();
     controller4.compute();
-    motor1.send_pwm(MOT1_cmd);
+    motor1.send_pwm(FRONT_LEFT_POLARITY * MOT1_cmd);
     motor2.send_pwm(MOT2_cmd);
-    motor3.send_pwm(MOT3_cmd);
+    motor3.send_pwm(BACK_LEFT_POLARITY * MOT3_cmd);
     motor4.send_pwm(MOT4_cmd);
 
     if (driveRequested)
