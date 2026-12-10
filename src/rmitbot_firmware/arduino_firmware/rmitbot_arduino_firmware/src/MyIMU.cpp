@@ -1,6 +1,7 @@
 #include "MyIMU.h"
 
 #include <Arduino.h>
+#include <ICM_20948.h>
 #include <Wire.h>
 #include <driver/gpio.h>
 
@@ -10,86 +11,77 @@ double acc[3] = {NAN, NAN, NAN};
 
 namespace
 {
-constexpr uint8_t chipIdRegister = 0x00;
-constexpr uint8_t bno055Id = 0xA0;
-constexpr uint8_t pageRegister = 0x07;
-constexpr uint8_t accelRegister = 0x08;
-constexpr uint8_t gyroRegister = 0x14;
-constexpr uint8_t quaternionRegister = 0x20;
-constexpr uint8_t unitRegister = 0x3B;
-constexpr uint8_t modeRegister = 0x3D;
-constexpr uint8_t powerRegister = 0x3E;
-constexpr uint8_t configMode = 0x00;
-constexpr uint8_t ndofMode = 0x0C;
-constexpr uint8_t normalPower = 0x00;
-constexpr uint8_t outputUnits = 0x80; // Android orientation, degrees/s, and m/s².
-constexpr size_t sampleSize = quaternionRegister + 8 - accelRegister;
-constexpr uint32_t sampleIntervalUs = 10000;
 constexpr uint32_t retryIntervalMs = 1000;
+constexpr double gyroScale = DEG_TO_RAD / 16.4; // DMP configures a ±2000 deg/s gyro range.
+constexpr double accelScale = 9.80665 / 8192.0; // DMP configures a ±4 g accelerometer range.
 
+ICM_20948_I2C imu;
 bool busReady = false;
-uint8_t address = 0;
-uint32_t lastPollUs = 0;
+bool imuReady = false;
 uint32_t lastCommunicationMs = 0;
+double gyroBias[3] = {};
 
-bool readRegisters(uint8_t reg, uint8_t *data, size_t size)
+bool configureDmp()
 {
-    Wire.beginTransmission(address);
-    Wire.write(reg);
-    if (Wire.endTransmission(false) != 0 || Wire.requestFrom(address, size) != size)
-        return false;
-
-    for (size_t i = 0; i < size; ++i)
-        data[i] = Wire.read();
-    return true;
-}
-
-bool writeRegister(uint8_t reg, uint8_t value)
-{
-    Wire.beginTransmission(address);
-    Wire.write(reg);
-    Wire.write(value);
-    return Wire.endTransmission() == 0;
-}
-
-bool configureSensor()
-{
-    if (!writeRegister(pageRegister, 0) || !writeRegister(modeRegister, configMode))
-        return false;
-    delay(20); // Allow the sensor to enter configuration mode.
-
-    if (!writeRegister(powerRegister, normalPower))
-        return false;
-    delay(10);
-
-    return writeRegister(unitRegister, outputUnits) && writeRegister(modeRegister, ndofMode);
+    return imu.initializeDMP() == ICM_20948_Stat_Ok &&
+           imu.enableDMPSensor(INV_ICM20948_SENSOR_GAME_ROTATION_VECTOR) == ICM_20948_Stat_Ok &&
+           imu.enableDMPSensor(INV_ICM20948_SENSOR_RAW_GYROSCOPE) == ICM_20948_Stat_Ok &&
+           imu.enableDMPSensor(INV_ICM20948_SENSOR_RAW_ACCELEROMETER) == ICM_20948_Stat_Ok &&
+           imu.setDMPODRrate(DMP_ODR_Reg_Quat6, 0) == ICM_20948_Stat_Ok &&
+           imu.setDMPODRrate(DMP_ODR_Reg_Gyro, 0) == ICM_20948_Stat_Ok &&
+           imu.setDMPODRrate(DMP_ODR_Reg_Accel, 0) == ICM_20948_Stat_Ok &&
+           imu.enableFIFO() == ICM_20948_Stat_Ok &&
+           imu.enableDMP() == ICM_20948_Stat_Ok &&
+           imu.resetDMP() == ICM_20948_Stat_Ok &&
+           imu.resetFIFO() == ICM_20948_Stat_Ok;
 }
 
 void detectSensor()
 {
-    for (const uint8_t candidate : {0x28, 0x29})
+    for (const bool ad0 : {false, true})
     {
-        address = candidate;
-        uint8_t id = 0;
-        if (!readRegisters(chipIdRegister, &id, 1) || id != bno055Id)
+        if (imu.begin(Wire, ad0) != ICM_20948_Stat_Ok)
             continue;
 
-        if (configureSensor())
+        const unsigned int address = ad0 ? 0x69 : 0x68;
+        if (configureDmp())
         {
-            lastPollUs = micros();
-            Serial.printf("IMU 0x%02X: BNO055 configured in NDOF mode\n", address);
+            imuReady = true;
+            Serial.printf("IMU 0x%02X: ICM-20948 DMP configured\n", address);
             return;
         }
-        Serial.printf("IMU 0x%02X: BNO055 configuration failed\n", address);
+        Serial.printf("IMU 0x%02X: ICM-20948 DMP configuration failed\n", address);
     }
-
-    address = 0;
-    Serial.println("IMU: BNO055 unavailable at 0x28 and 0x29");
 }
 
-int16_t signedWord(const uint8_t *bytes)
+bool readSample(icm_20948_DMP_data_t &data)
 {
-    return static_cast<int16_t>(uint16_t(bytes[0]) | (uint16_t(bytes[1]) << 8));
+    const auto status = imu.readDMPdataFromFIFO(&data);
+    return status == ICM_20948_Stat_Ok || status == ICM_20948_Stat_FIFOMoreDataAvail;
+}
+
+void calibrateGyro()
+{
+    // Allow the DMP to settle, then average the valid gyro samples at startup.
+    delay(500);
+    double sum[3] = {};
+    unsigned int samples = 0;
+    for (unsigned int i = 0; i < 100; ++i)
+    {
+        icm_20948_DMP_data_t data;
+        if (readSample(data) && (data.header & DMP_header_bitmap_Gyro))
+        {
+            sum[0] += data.Raw_Gyro.Data.X;
+            sum[1] += data.Raw_Gyro.Data.Y;
+            sum[2] += data.Raw_Gyro.Data.Z;
+            ++samples;
+        }
+        delay(5);
+    }
+
+    if (samples > 0)
+        for (size_t axis = 0; axis < 3; ++axis)
+            gyroBias[axis] = sum[axis] * gyroScale / samples;
 }
 
 void clearSample()
@@ -116,6 +108,10 @@ void IMUBegin(int sda, int scl)
     gpio_set_pull_mode(static_cast<gpio_num_t>(scl), GPIO_PULLUP_ONLY);
     Wire.setTimeOut(20);
     detectSensor();
+    if (imuReady)
+        calibrateGyro();
+    else
+        Serial.println("IMU: ICM-20948 unavailable at 0x68 and 0x69");
     lastCommunicationMs = millis();
 }
 
@@ -124,7 +120,7 @@ void IMUGetData()
     if (!busReady)
         return;
 
-    if (address == 0)
+    if (!imuReady)
     {
         if (millis() - lastCommunicationMs >= retryIntervalMs)
         {
@@ -134,47 +130,44 @@ void IMUGetData()
         return;
     }
 
-    const uint32_t now = micros();
-    if (now - lastPollUs < sampleIntervalUs)
-        return;
-    lastPollUs = now;
-
-    uint8_t data[sampleSize];
-    if (!readRegisters(accelRegister, data, sizeof(data)))
+    icm_20948_DMP_data_t data;
+    if (!readSample(data))
     {
-        Serial.printf("IMU 0x%02X: BNO055 sample read failed\n", address);
-        clearSample();
-        address = 0;
-        lastCommunicationMs = millis();
-        return;
-    }
-
-    const uint8_t *quaternion = data + (quaternionRegister - accelRegister);
-    const int16_t w = signedWord(quaternion);
-    const int16_t x = signedWord(quaternion + 2);
-    const int16_t y = signedWord(quaternion + 4);
-    const int16_t z = signedWord(quaternion + 6);
-    if (w == 0 && x == 0 && y == 0 && z == 0)
-    {
-        // Fusion output can be zero while the sensor starts or after a reset.
-        clearSample();
         if (millis() - lastCommunicationMs >= retryIntervalMs)
-            address = 0;
+        {
+            clearSample();
+            imuReady = false;
+            lastCommunicationMs = millis();
+        }
         return;
-    }
-
-    constexpr double quaternionScale = 1.0 / 16384.0;
-    quat[0] = x * quaternionScale;
-    quat[1] = y * quaternionScale;
-    quat[2] = z * quaternionScale;
-    quat[3] = w * quaternionScale;
-
-    const uint8_t *gyro = data + (gyroRegister - accelRegister);
-    constexpr double gyroScale = DEG_TO_RAD / 16.0;
-    for (size_t axis = 0; axis < 3; ++axis)
-    {
-        gyr[axis] = signedWord(gyro + 2 * axis) * gyroScale;
-        acc[axis] = signedWord(data + 2 * axis) / 100.0;
     }
     lastCommunicationMs = millis();
+
+    if (data.header & DMP_header_bitmap_Quat6)
+    {
+        constexpr double quatScale = 1.0 / 1073741824.0; // Q30 fixed point.
+        const double x = data.Quat6.Data.Q1 * quatScale;
+        const double y = data.Quat6.Data.Q2 * quatScale;
+        const double z = data.Quat6.Data.Q3 * quatScale;
+        const double w = sqrt(fmax(0.0, 1.0 - (x * x + y * y + z * z)));
+        const double norm = sqrt(x * x + y * y + z * z + w * w);
+        quat[0] = x / norm;
+        quat[1] = y / norm;
+        quat[2] = z / norm;
+        quat[3] = w / norm;
+    }
+
+    if (data.header & DMP_header_bitmap_Gyro)
+    {
+        gyr[0] = data.Raw_Gyro.Data.X * gyroScale - gyroBias[0];
+        gyr[1] = data.Raw_Gyro.Data.Y * gyroScale - gyroBias[1];
+        gyr[2] = data.Raw_Gyro.Data.Z * gyroScale - gyroBias[2];
+    }
+
+    if (data.header & DMP_header_bitmap_Accel)
+    {
+        acc[0] = data.Raw_Accel.Data.X * accelScale;
+        acc[1] = data.Raw_Accel.Data.Y * accelScale;
+        acc[2] = data.Raw_Accel.Data.Z * accelScale;
+    }
 }
